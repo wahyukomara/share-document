@@ -1,0 +1,21 @@
+# Maven / Spring Boot build output
+target/
+*.jar.original
+
+# Node / Frontend dependencies
+frontend/node_modules/
+frontend/.vite/
+
+# Local uploaded files & chat fallback store
+Shared/
+*.part
+.chat_messages_store.json
+COA_On_Off_Balance.xlsx
+suspense_account_queries.sql
+
+# IDE & OS files
+.idea/
+.vscode/
+*.iml
+Thumbs.db
+.DS_Store

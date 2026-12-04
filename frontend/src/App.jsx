@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
 import ChatPanel from './ChatPanel';
+import ActivityLogPanel from './ActivityLogPanel';
 
 export default function App() {
   const [presets, setPresets] = useState([]);
@@ -18,6 +19,8 @@ export default function App() {
   const [pathStatus, setPathStatus] = useState({ loading: true, exists: true, allowedToCreate: true, message: '' });
   
   const [selectedFiles, setSelectedFiles] = useState([]);
+  // Files ticked in the explorer table for bulk download (by file name)
+  const [checkedFiles, setCheckedFiles] = useState(() => new Set());
   const [overwrite, setOverwrite] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState({ percent: 0, speed: '-', eta: '-', text: '' });
@@ -32,7 +35,8 @@ export default function App() {
   const [dragOver, setDragOver] = useState(false);
 
   // Chat state
-  const [chatOpen, setChatOpen] = useState(true);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
   const [chatExpanded, setChatExpanded] = useState(false);
   const [pendingChatAttachment, setPendingChatAttachment] = useState(null);
   const [onlineUsers, setOnlineUsers] = useState([]);
@@ -85,6 +89,21 @@ export default function App() {
   }, []);
 
   // Fetch Folder on targetPath change
+  // Reset bulk-download selection when switching folders
+  useEffect(() => {
+    setCheckedFiles(new Set());
+  }, [targetPath]);
+
+  // Drop ticked names that no longer exist after a refresh / delete
+  useEffect(() => {
+    setCheckedFiles(prev => {
+      if (prev.size === 0) return prev;
+      const existing = new Set(folderFiles.filter(f => !f.is_dir).map(f => f.name));
+      const next = new Set([...prev].filter(n => existing.has(n)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [folderFiles]);
+
   useEffect(() => {
     if (!targetPath) return;
     clearTimeout(debounceTimerRef.current);
@@ -111,17 +130,25 @@ export default function App() {
       const data = await res.json();
       setLoadingFiles(false);
 
+      const isSharedPath = /^\/shared(\/|$)/i.test((path || '').trim().replace(/\\/g, '/'));
       if (data.exists) {
-        setPathStatus({ loading: false, exists: true, allowedToCreate: true, message: 'Direktori Ditemukan & Siap' });
+        setPathStatus({
+          loading: false,
+          exists: true,
+          allowedToCreate: Boolean(data.allowed_to_create) && isSharedPath,
+          message: 'Direktori Ditemukan & Siap'
+        });
         setFolderFiles(data.files || []);
         setMetrics({ totalFiles: data.total_files || 0, totalSize: data.total_size_formatted || '0 B' });
       } else {
-        const canCreate = data.allowed_to_create;
+        const canCreate = Boolean(data.allowed_to_create) && isSharedPath;
         setPathStatus({
           loading: false,
           exists: false,
           allowedToCreate: canCreate,
-          message: canCreate ? 'Folder Belum Ada (Siap dibuat)' : 'Folder Tidak Ditemukan di Disk'
+          message: canCreate
+            ? 'Folder Belum Ada di /Shared (Siap dibuat)'
+            : 'Dilarang: Pembuatan folder hanya diizinkan di /Shared'
         });
         setFolderFiles([]);
         setMetrics({ totalFiles: 0, totalSize: '0 B' });
@@ -179,11 +206,16 @@ export default function App() {
   };
 
   const handleCreateFolder = async () => {
+    const cleanTarget = (targetPath || '').trim().replace(/\\/g, '/');
+    if (!/^\/shared\/.+/i.test(cleanTarget) || cleanTarget.includes('..') || cleanTarget.includes(':')) {
+      showToast('Dilarang', 'Pembuatan folder baru hanya diizinkan di dalam /Shared (contoh: /Shared/NamaFolder). Tidak diizinkan di C:/, C:/Software, dll.', 'error');
+      return;
+    }
     try {
       const res = await fetch('/api/create-folder', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target_path: targetPath })
+        body: JSON.stringify({ target_path: targetPath, user_name: uploaderName })
       });
       const data = await res.json();
       if (data.success) {
@@ -202,7 +234,7 @@ export default function App() {
       const res = await fetch('/api/open-folder', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target_path: targetPath })
+        body: JSON.stringify({ target_path: targetPath, user_name: uploaderName })
       });
       const data = await res.json();
       if (data.success) {
@@ -427,8 +459,45 @@ export default function App() {
   };
 
   const handleDownload = (fileName) => {
-    const url = `/api/download?target_path=${encodeURIComponent(targetPath)}&filename=${encodeURIComponent(fileName)}`;
+    const url = `/api/download?target_path=${encodeURIComponent(targetPath)}&filename=${encodeURIComponent(fileName)}&user=${encodeURIComponent(uploaderName || '')}`;
     window.location.href = url;
+  };
+
+  const toggleChecked = (fileName) => {
+    setCheckedFiles(prev => {
+      const next = new Set(prev);
+      if (next.has(fileName)) next.delete(fileName);
+      else next.add(fileName);
+      return next;
+    });
+  };
+
+  const handleBulkDownload = () => {
+    const names = [...checkedFiles];
+    if (names.length === 0) return;
+    if (names.length === 1) {
+      handleDownload(names[0]);
+      return;
+    }
+    // Submit a real form so the browser streams the ZIP straight to disk (works for very large files)
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = '/api/download-zip';
+    form.style.display = 'none';
+    const addField = (name, value) => {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      input.value = value;
+      form.appendChild(input);
+    };
+    addField('target_path', targetPath);
+    addField('user', uploaderName || '');
+    names.forEach(n => addField('filenames', n));
+    document.body.appendChild(form);
+    form.submit();
+    document.body.removeChild(form);
+    showToast('Unduh Massal', `Menyiapkan ZIP berisi ${names.length} file...`, 'info');
   };
 
   const promptDelete = (fileName) => {
@@ -443,7 +512,7 @@ export default function App() {
       const res = await fetch('/api/delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target_path: targetPath, filename: fileName })
+        body: JSON.stringify({ target_path: targetPath, filename: fileName, user_name: uploaderName })
       });
       const data = await res.json();
       if (data.success) {
@@ -462,6 +531,19 @@ export default function App() {
     const q = searchQuery.toLowerCase();
     return f.name.toLowerCase().includes(q) || (f.uploader_name && f.uploader_name.toLowerCase().includes(q));
   });
+
+  const selectableFiles = filteredFiles.filter(f => !f.is_dir);
+  const allVisibleChecked = selectableFiles.length > 0 && selectableFiles.every(f => checkedFiles.has(f.name));
+  const someVisibleChecked = selectableFiles.some(f => checkedFiles.has(f.name));
+
+  const toggleCheckAll = () => {
+    setCheckedFiles(prev => {
+      const next = new Set(prev);
+      if (allVisibleChecked) selectableFiles.forEach(f => next.delete(f.name));
+      else selectableFiles.forEach(f => next.add(f.name));
+      return next;
+    });
+  };
 
   function formatBytes(bytes) {
     if (bytes <= 0) return '0 B';
@@ -523,6 +605,18 @@ export default function App() {
 
             <button
               type="button"
+              className="btn-header-chat"
+              onClick={() => setActivityOpen(true)}
+              title="Lihat log aktivitas: siapa upload, download, dan hapus file"
+            >
+              <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+              </svg>
+              <span>Log Aktivitas</span>
+            </button>
+
+            <button
+              type="button"
               className={`btn-header-chat ${chatOpen ? 'active' : ''}`}
               onClick={() => setChatOpen(!chatOpen)}
             >
@@ -577,13 +671,13 @@ export default function App() {
               <div className="form-group">
                 <label className="form-label">
                   <span>Path Tujuan (Fleksibel)</span>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--text-subtle)' }}>Bisa Ubah Langsung</span>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-subtle)' }}>Buat Folder Hanya di /Shared</span>
                 </label>
                 <input
                   type="text"
                   className="form-input font-mono"
                   value={targetPath}
-                  placeholder="Contoh: /Shared atau C:\Workspace"
+                  placeholder="Contoh: /Shared atau /Shared/FolderBaru"
                   onChange={handlePathInputChange}
                 />
 
@@ -827,6 +921,31 @@ export default function App() {
                   </svg>
                   <span>Muat Ulang</span>
                 </button>
+                {checkedFiles.size > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-icon-text btn-bulk-download"
+                      style={{ padding: '9px 14px', fontSize: '0.8rem' }}
+                      onClick={handleBulkDownload}
+                      title={checkedFiles.size > 1 ? 'Unduh semua file terpilih sebagai satu file ZIP' : 'Unduh file terpilih'}
+                    >
+                      <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                      </svg>
+                      <span>Unduh Terpilih ({checkedFiles.size})</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon-text"
+                      style={{ padding: '9px 12px', fontSize: '0.8rem' }}
+                      onClick={() => setCheckedFiles(new Set())}
+                      title="Batalkan semua pilihan"
+                    >
+                      <span>✕ Batal</span>
+                    </button>
+                  </>
+                )}
               </div>
 
               {/* Table */}
@@ -834,6 +953,17 @@ export default function App() {
                 <table className="files-table">
                   <thead>
                     <tr>
+                      <th className="check-col">
+                        <input
+                          type="checkbox"
+                          className="file-checkbox"
+                          title={allVisibleChecked ? 'Batalkan pilih semua' : 'Pilih semua file'}
+                          checked={allVisibleChecked}
+                          ref={el => { if (el) el.indeterminate = someVisibleChecked && !allVisibleChecked; }}
+                          disabled={selectableFiles.length === 0}
+                          onChange={toggleCheckAll}
+                        />
+                      </th>
                       <th>Nama File / Dokumen</th>
                       <th>Ukuran</th>
                       <th>Diunggah Oleh</th>
@@ -844,7 +974,7 @@ export default function App() {
                   <tbody>
                     {loadingFiles ? (
                       <tr>
-                        <td colSpan="5">
+                        <td colSpan="6">
                           <div className="empty-state">
                             <span className="spinner" style={{ width: '24px', height: '24px', marginBottom: '12px' }}></span>
                             <h4>Memindai isi folder...</h4>
@@ -853,7 +983,7 @@ export default function App() {
                       </tr>
                     ) : filteredFiles.length === 0 ? (
                       <tr>
-                        <td colSpan="5">
+                        <td colSpan="6">
                           <div className="empty-state">
                             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M5 19a2 2 0 01-2-2V7a2 2 0 012-2h4l2 2h4a2 2 0 012 2v1M5 19h14a2 2 0 002-2v-5a2 2 0 00-2-2H9a2 2 0 00-2 2v5a2 2 0 01-2 2z" />
@@ -870,7 +1000,18 @@ export default function App() {
                         const isSubDir = file.is_dir;
 
                         return (
-                          <tr key={idx}>
+                          <tr key={idx} className={!isSubDir && checkedFiles.has(file.name) ? 'row-checked' : ''}>
+                            <td className="check-col">
+                              {!isSubDir && (
+                                <input
+                                  type="checkbox"
+                                  className="file-checkbox"
+                                  checked={checkedFiles.has(file.name)}
+                                  onChange={() => toggleChecked(file.name)}
+                                  title="Pilih untuk unduh massal"
+                                />
+                              )}
+                            </td>
                             <td>
                               <div className="file-cell">
                                 <div className={`file-icon-badge ${badgeClass}`}>{iconLabel}</div>
@@ -987,6 +1128,9 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Activity Log */}
+      <ActivityLogPanel isOpen={activityOpen} onClose={() => setActivityOpen(false)} />
 
       {/* Live Chat Panel */}
       <ChatPanel

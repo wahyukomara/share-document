@@ -450,7 +450,7 @@ export default function ChatPanel({
 
   const handleDownloadAttachment = (attPath, attName) => {
     const folder = attPath || '/Shared';
-    const url = `/api/download?target_path=${encodeURIComponent(folder)}&filename=${encodeURIComponent(attName)}`;
+    const url = `/api/download?target_path=${encodeURIComponent(folder)}&filename=${encodeURIComponent(attName)}&user=${encodeURIComponent(userName || '')}&source=chat`;
     window.location.href = url;
   };
 

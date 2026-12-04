@@ -14,7 +14,7 @@ if exist "%MAVEN_PATH%" set "PATH=%MAVEN_PATH%;%PATH%"
 cd /d "C:\Share"
 
 :: Check if JAR exists, if not build it
-if not exist "target\share-document-1.0.0.jar" (
+if not exist "target\share-document-1.0.0.jar" if not exist "target\share-document-app.jar" (
     echo [INFO] File JAR belum ditemukan. Membangun aplikasi terlebih dahulu...
     echo [1/2] Building React Frontend...
     cd frontend
@@ -41,8 +41,21 @@ if defined FOUND_PID (
     echo.
 )
 
+:: Hentikan juga semua proses java lain yang masih memakai JAR Share Document (agar file JAR tidak terkunci)
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"name='java.exe' or name='javaw.exe'\" | Where-Object { $_.CommandLine -match 'share-document' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+ping 127.0.0.1 -n 2 >nul
+
+:: Gunakan JAR hasil build terbaru (share-document-app.jar) jika ada
+set "RUN_JAR=target\share-document-1.0.0.jar"
 if exist "target\share-document-app.jar" (
     copy /Y "target\share-document-app.jar" "target\share-document-1.0.0.jar" >nul 2>&1
+    fc /b "target\share-document-app.jar" "target\share-document-1.0.0.jar" >nul 2>&1
+    if errorlevel 1 (
+        echo [PERINGATAN] Gagal menyalin JAR terbaru, menjalankan share-document-app.jar langsung.
+        set "RUN_JAR=target\share-document-app.jar"
+    ) else (
+        echo [INFO] Menggunakan JAR versi terbaru.
+    )
 )
 
 echo [INFO] Menjalankan server aplikasi di port 8080...
@@ -57,7 +70,7 @@ echo.
 start /min cmd /c "ping 127.0.0.1 -n 4 >nul && start http://localhost:8080/"
 
 :: Jalankan Spring Boot
-java -jar "target\share-document-1.0.0.jar"
+java -jar "%RUN_JAR%"
 
 if %ERRORLEVEL% NEQ 0 (
     echo.

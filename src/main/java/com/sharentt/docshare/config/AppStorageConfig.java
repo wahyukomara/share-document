@@ -119,13 +119,44 @@ public class AppStorageConfig {
     }
 
     public boolean isWithinAllowedBase(String physicalPath) {
-        if (physicalPath == null) return false;
-        String normalized = normalizePath(physicalPath).toLowerCase();
-        String base = getAllowedBasePath().toLowerCase();
-        String defaultStorage = getDefaultPath().toLowerCase();
+        if (physicalPath == null || physicalPath.trim().isEmpty()) return false;
+        try {
+            String canonicalTarget = new File(physicalPath).getCanonicalPath();
+            String canonicalDefault = new File(getDefaultPath()).getCanonicalPath();
+            String targetLower = canonicalTarget.toLowerCase();
+            String defaultLower = canonicalDefault.toLowerCase();
 
-        return normalized.startsWith(base) || normalized.startsWith(defaultStorage) 
-            || normalized.startsWith("c:\\share") || normalized.startsWith("c:\\xampp\\htdocs");
+            return targetLower.equals(defaultLower) || targetLower.startsWith(defaultLower + "\\");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Strictly checks that folder creation is ONLY allowed under /Shared (e.g. /Shared/SubFolder)
+     * and never via drive paths like C:/, C:/Software, etc.
+     */
+    public boolean isAllowedForCreation(String rawInputPath, String physicalPath) {
+        if (rawInputPath == null || rawInputPath.trim().isEmpty()) {
+            return false;
+        }
+        String cleanRaw = rawInputPath.trim().replace('\\', '/');
+        String prefix = getVirtualPrefix(); // "/Shared"
+
+        // Block any Windows drive letter (e.g. C:/, D:/), UNC path (//), or parent traversal (..)
+        if (cleanRaw.contains("://") || (cleanRaw.length() >= 2 && cleanRaw.charAt(1) == ':')
+                || cleanRaw.startsWith("//") || cleanRaw.contains("..")) {
+            return false;
+        }
+
+        boolean startsWithShared = cleanRaw.equalsIgnoreCase(prefix)
+                || cleanRaw.toLowerCase().startsWith(prefix.toLowerCase() + "/");
+
+        if (!startsWithShared) {
+            return false;
+        }
+
+        return isWithinAllowedBase(physicalPath);
     }
 
     public String maskPath(String physicalPath) {

@@ -4,6 +4,7 @@ import com.sharentt.docshare.config.AppStorageConfig;
 import com.sharentt.docshare.config.ClientDeviceResolver;
 import com.sharentt.docshare.model.FileUploadMeta;
 import com.sharentt.docshare.repository.FileUploadMetaRepository;
+import com.sharentt.docshare.service.ActivityLogService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,6 +49,41 @@ public class DocumentShareController {
 
     @Autowired
     private ClientDeviceResolver deviceResolver;
+
+    @Autowired
+    private ActivityLogService activityLog;
+
+    /** Name to record in the activity log: the name the user set in the UI, else the detected device name. */
+    private String resolveActor(HttpServletRequest request, String providedName) {
+        String n = providedName == null ? "" : providedName.trim();
+        if (n.isEmpty() || "Anonim".equalsIgnoreCase(n) || "DESKTOP".equalsIgnoreCase(n)) {
+            return deviceResolver.resolveClientDeviceName(request, null);
+        }
+        return n;
+    }
+
+    /**
+     * Activity log: who uploaded / downloaded / deleted what, newest first.
+     */
+    @GetMapping("/activity")
+    public ResponseEntity<Map<String, Object>> listActivity(
+            @RequestParam(value = "limit", defaultValue = "300") int limit,
+            @RequestParam(value = "action", required = false) String action,
+            @RequestParam(value = "q", required = false) String query
+    ) {
+        Map<String, Object> resp = new HashMap<>();
+        try {
+            resp.put("success", true);
+            resp.put("db_available", activityLog.isDbAvailable());
+            resp.put("logs", activityLog.list(limit, action, query));
+            return ResponseEntity.ok(resp);
+        } catch (Exception e) {
+            resp.put("success", false);
+            resp.put("message", "Gagal memuat log aktivitas: " + e.getMessage());
+            resp.put("logs", List.of());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(resp);
+        }
+    }
 
     /**
      * Get presets and system configurations
@@ -103,7 +139,7 @@ public class DocumentShareController {
     public ResponseEntity<Map<String, Object>> listFiles(@RequestParam("target_path") String rawPath) {
         String targetPhysicalPath = storageConfig.unmaskPath(rawPath);
         String displayPath = storageConfig.maskPath(targetPhysicalPath);
-        boolean canCreateHere = storageConfig.isWithinAllowedBase(targetPhysicalPath);
+        boolean canCreateHere = storageConfig.isAllowedForCreation(rawPath, targetPhysicalPath);
 
         File dir = new File(targetPhysicalPath);
 
@@ -115,8 +151,8 @@ public class DocumentShareController {
             notFound.put("allowed_to_create", canCreateHere);
             notFound.put("display_path", displayPath);
             notFound.put("message", canCreateHere
-                    ? "Folder belum ada. Dapat dibuat otomatis saat upload atau klik 'Buat Folder'."
-                    : "Folder tidak ditemukan di disk.");
+                    ? "Folder belum ada di /Shared. Dapat dibuat otomatis saat upload atau klik 'Buat Folder'."
+                    : "Dilarang: Pembuatan folder baru hanya diizinkan di dalam /Shared (contoh: /Shared/NamaFolder).");
             notFound.put("files", Collections.emptyList());
             notFound.put("total_files", 0);
             notFound.put("total_folders", 0);
@@ -231,15 +267,15 @@ public class DocumentShareController {
      * Create directory in allowed storage
      */
     @PostMapping("/create-folder")
-    public ResponseEntity<Map<String, Object>> createFolder(@RequestBody Map<String, String> payload) {
+    public ResponseEntity<Map<String, Object>> createFolder(@RequestBody Map<String, String> payload, HttpServletRequest request) {
         String rawPath = payload.get("target_path");
         String targetPhysicalPath = storageConfig.unmaskPath(rawPath);
         String displayPath = storageConfig.maskPath(targetPhysicalPath);
 
-        if (!storageConfig.isWithinAllowedBase(targetPhysicalPath)) {
+        if (!storageConfig.isAllowedForCreation(rawPath, targetPhysicalPath)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
                 "success", false,
-                "message", "Pembuatan folder baru hanya diperbolehkan di dalam folder penyimpanan aplikasi."
+                "message", "Dilarang: Pembuatan folder baru hanya diperbolehkan di dalam folder /Shared (tidak diizinkan di C:/, C:/Software, dll)."
             ));
         }
 
@@ -253,6 +289,8 @@ public class DocumentShareController {
         }
 
         if (folder.mkdirs() || folder.isDirectory()) {
+            activityLog.log(ActivityLogService.CREATE_FOLDER, resolveActor(request, payload.get("user_name")),
+                    deviceResolver.resolveClientIp(request), displayPath, null, null, "Folder baru dibuat");
             return ResponseEntity.ok(Map.of(
                 "success", true,
                 "message", "Folder '" + displayPath + "' berhasil dibuat!",
@@ -298,10 +336,10 @@ public class DocumentShareController {
 
         File targetDir = new File(targetPhysicalPath);
         if (!targetDir.exists()) {
-            if (!storageConfig.isWithinAllowedBase(targetPhysicalPath)) {
+            if (!storageConfig.isAllowedForCreation(rawPath, targetPhysicalPath)) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
                     "success", false,
-                    "message", "Folder tujuan belum ada di disk, dan pembuatan folder baru di luar penyimpanan aplikasi tidak diizinkan."
+                    "message", "Dilarang: Folder tujuan belum ada di disk, dan pembuatan folder baru hanya diizinkan di dalam /Shared."
                 ));
             }
             if (!targetDir.mkdirs() && !targetDir.isDirectory()) {
@@ -371,6 +409,10 @@ public class DocumentShareController {
                     // Non-fatal if metadata insert fails
                 }
 
+                activityLog.log(ActivityLogService.UPLOAD, finalUploader, clientIp, displayPath,
+                        destinationFilename, fileSize,
+                        !destinationFilename.equals(originalName) ? "Nama asli: " + originalName : null);
+
                 uploaded.add(Map.of(
                     "filename", destinationFilename,
                     "original_name", originalName,
@@ -425,10 +467,10 @@ public class DocumentShareController {
 
         File targetDir = new File(targetPhysicalPath);
         if (!targetDir.exists()) {
-            if (!storageConfig.isWithinAllowedBase(targetPhysicalPath)) {
+            if (!storageConfig.isAllowedForCreation(rawPath, targetPhysicalPath)) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
                     "success", false,
-                    "message", "Folder tujuan belum ada di disk, dan pembuatan folder baru di luar penyimpanan aplikasi tidak diizinkan."
+                    "message", "Dilarang: Folder tujuan belum ada di disk, dan pembuatan folder baru hanya diizinkan di dalam /Shared."
                 ));
             }
             if (!targetDir.mkdirs() && !targetDir.isDirectory()) {
@@ -508,6 +550,10 @@ public class DocumentShareController {
                     metaRepository.save(meta);
                 } catch (Exception ignored) {}
 
+                activityLog.log(ActivityLogService.UPLOAD, finalUploader, clientIp, displayPath,
+                        destinationFilename, finalSize,
+                        !destinationFilename.equals(originalName) ? "Nama asli: " + originalName + " (upload bertahap)" : "Upload bertahap (chunked)");
+
                 Map<String, Object> uploadedInfo = Map.of(
                     "filename", destinationFilename,
                     "original_name", originalName,
@@ -547,7 +593,10 @@ public class DocumentShareController {
     @GetMapping("/download")
     public ResponseEntity<Resource> downloadFile(
             @RequestParam("target_path") String rawPath,
-            @RequestParam("filename") String filename
+            @RequestParam("filename") String filename,
+            @RequestParam(value = "user", required = false) String userName,
+            @RequestParam(value = "source", required = false) String source,
+            HttpServletRequest request
     ) {
         String targetPhysicalPath = storageConfig.unmaskPath(rawPath);
         File file = new File(targetPhysicalPath, new File(filename).getName());
@@ -555,6 +604,10 @@ public class DocumentShareController {
         if (!file.exists() || file.isDirectory()) {
             return ResponseEntity.notFound().build();
         }
+
+        activityLog.log(ActivityLogService.DOWNLOAD, resolveActor(request, userName),
+                deviceResolver.resolveClientIp(request), storageConfig.maskPath(targetPhysicalPath),
+                file.getName(), file.length(), "chat".equalsIgnoreCase(source) ? "Diunduh dari lampiran chat" : null);
 
         Resource resource = new FileSystemResource(file);
         String encodedFilename = URLEncoder.encode(file.getName(), StandardCharsets.UTF_8).replaceAll("\\+", "%20");
@@ -567,11 +620,75 @@ public class DocumentShareController {
     }
 
     /**
+     * Bulk download: stream the selected files of one folder as a single ZIP archive.
+     * Called via a regular form POST so the browser handles the download natively.
+     */
+    @PostMapping("/download-zip")
+    public void downloadZip(
+            @RequestParam("target_path") String rawPath,
+            @RequestParam("filenames") List<String> filenames,
+            @RequestParam(value = "user", required = false) String userName,
+            HttpServletRequest request,
+            HttpServletResponse response
+    ) throws IOException {
+        String targetPhysicalPath = storageConfig.unmaskPath(rawPath);
+        File dir = new File(targetPhysicalPath);
+
+        List<File> files = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String name : filenames) {
+            if (name == null || name.isBlank()) continue;
+            File f = new File(dir, new File(name).getName());
+            if (f.exists() && f.isFile() && seen.add(f.getName())) {
+                files.add(f);
+            }
+        }
+
+        if (files.isEmpty()) {
+            response.sendError(HttpServletResponse.SC_NOT_FOUND, "Tidak ada file yang valid untuk diunduh");
+            return;
+        }
+
+        String folderName = dir.getName().isBlank() ? "files" : dir.getName();
+        String zipName = folderName + "_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".zip";
+        String encoded = URLEncoder.encode(zipName, StandardCharsets.UTF_8).replaceAll("\\+", "%20");
+        String asciiName = zipName.replaceAll("[^\\x20-\\x7E]", "_").replace("\"", "_");
+
+        long totalSize = files.stream().mapToLong(File::length).sum();
+        String fileList = String.join(", ", files.stream().map(File::getName).toList());
+        activityLog.log(ActivityLogService.DOWNLOAD_ZIP, resolveActor(request, userName),
+                deviceResolver.resolveClientIp(request), storageConfig.maskPath(targetPhysicalPath),
+                zipName, totalSize, files.size() + " file: " + fileList);
+
+        response.setContentType("application/zip");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
+                "attachment; filename=\"" + asciiName + "\"; filename*=UTF-8''" + encoded);
+
+        try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(response.getOutputStream())) {
+            zos.setLevel(java.util.zip.Deflater.BEST_SPEED);
+            byte[] buffer = new byte[64 * 1024];
+            for (File f : files) {
+                java.util.zip.ZipEntry entry = new java.util.zip.ZipEntry(f.getName());
+                entry.setTime(f.lastModified());
+                zos.putNextEntry(entry);
+                try (InputStream in = Files.newInputStream(f.toPath())) {
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        zos.write(buffer, 0, read);
+                    }
+                }
+                zos.closeEntry();
+            }
+            zos.finish();
+        }
+    }
+
+    /**
      * Delete file
      */
     @PostMapping("/delete")
     @Transactional
-    public ResponseEntity<Map<String, Object>> deleteFile(@RequestBody Map<String, String> payload) {
+    public ResponseEntity<Map<String, Object>> deleteFile(@RequestBody Map<String, String> payload, HttpServletRequest request) {
         String rawPath = payload.get("target_path");
         String filename = payload.get("filename");
         String targetPhysicalPath = storageConfig.unmaskPath(rawPath);
@@ -592,9 +709,14 @@ public class DocumentShareController {
         }
 
         String fullPath = file.getAbsolutePath();
+        long sizeBeforeDelete = file.length();
         boolean deleted = file.delete();
 
         if (deleted) {
+            activityLog.log(ActivityLogService.DELETE, resolveActor(request, payload.get("user_name")),
+                    deviceResolver.resolveClientIp(request), storageConfig.maskPath(targetPhysicalPath),
+                    file.getName(), sizeBeforeDelete, null);
+
             try {
                 metaRepository.deleteByFullPath(fullPath);
             } catch (Exception ignored) {}
@@ -615,7 +737,7 @@ public class DocumentShareController {
      * Open directory in Windows File Explorer
      */
     @PostMapping("/open-folder")
-    public ResponseEntity<Map<String, Object>> openFolder(@RequestBody Map<String, String> payload) {
+    public ResponseEntity<Map<String, Object>> openFolder(@RequestBody Map<String, String> payload, HttpServletRequest request) {
         String rawPath = payload.get("target_path");
         String targetPhysicalPath = storageConfig.unmaskPath(rawPath);
         File dir = new File(targetPhysicalPath);
@@ -629,6 +751,9 @@ public class DocumentShareController {
 
         try {
             new ProcessBuilder("explorer.exe", dir.getAbsolutePath()).start();
+            activityLog.log(ActivityLogService.OPEN_FOLDER, resolveActor(request, payload.get("user_name")),
+                    deviceResolver.resolveClientIp(request), storageConfig.maskPath(targetPhysicalPath), null, null,
+                    "Dibuka di Windows Explorer (server)");
             return ResponseEntity.ok(Map.of(
                 "success", true,
                 "message", "Membuka folder di Windows Explorer."

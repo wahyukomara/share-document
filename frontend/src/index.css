@@ -2055,3 +2055,189 @@ input:checked + .slider:before {
   width: 18px;
   height: 18px;
 }
+
+/* ===== Bulk download (ticked files) ===== */
+.files-table th.check-col,
+.files-table td.check-col {
+  width: 36px;
+  padding-right: 0;
+  text-align: center;
+}
+
+.file-checkbox {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--primary);
+  vertical-align: middle;
+}
+
+.file-checkbox:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.files-table tr.row-checked td {
+  background: rgba(99, 102, 241, 0.1);
+}
+
+.btn-bulk-download {
+  background: linear-gradient(135deg, var(--primary), var(--primary-hover)) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+  box-shadow: 0 4px 14px var(--primary-glow);
+  white-space: nowrap;
+}
+
+/* ===== Activity log modal ===== */
+.activity-modal {
+  background: #0f172a;
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-lg);
+  width: min(1100px, 94vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  padding: 22px 24px 16px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+}
+
+.activity-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.activity-subtitle {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  margin-top: 4px;
+}
+
+.activity-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.activity-filter-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-glass);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.activity-filter-btn:hover {
+  color: #fff;
+  border-color: var(--border-focus);
+}
+
+.activity-filter-btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.activity-search {
+  flex: 1;
+  min-width: 240px;
+  max-width: 380px;
+}
+
+.activity-error {
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fbbf24;
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  font-size: 0.78rem;
+  margin-bottom: 10px;
+}
+
+.activity-table-wrapper {
+  flex: 1;
+  overflow: auto;
+  min-height: 200px;
+}
+
+.activity-table td {
+  vertical-align: top;
+}
+
+.activity-badge {
+  display: inline-block;
+  white-space: nowrap;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  border: 1px solid var(--border-glass);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+}
+
+.activity-badge.act-upload { background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.35); color: #34d399; }
+.activity-badge.act-download { background: rgba(59, 130, 246, 0.12); border-color: rgba(59, 130, 246, 0.35); color: #60a5fa; }
+.activity-badge.act-delete { background: rgba(244, 63, 94, 0.12); border-color: rgba(244, 63, 94, 0.35); color: #fb7185; }
+.activity-badge.act-folder { background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.35); color: #fbbf24; }
+
+.activity-user,
+.activity-file {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.activity-user strong {
+  color: #fff;
+  font-size: 0.82rem;
+}
+
+.activity-user small,
+.activity-file small {
+  color: var(--text-subtle);
+  font-size: 0.72rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 420px;
+}
+
+.activity-file-name {
+  color: #e2e8f0;
+  font-weight: 600;
+  font-size: 0.82rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 420px;
+}
+
+.activity-details {
+  font-style: italic;
+}
+
+.activity-footer {
+  color: var(--text-subtle);
+  font-size: 0.72rem;
+  text-align: right;
+  margin-top: 10px;
+}

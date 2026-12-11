@@ -7,6 +7,8 @@ const ACTION_META = {
   DELETE: { label: 'Hapus', icon: '🗑️', cls: 'act-delete' },
   CREATE_FOLDER: { label: 'Buat Folder', icon: '📁', cls: 'act-folder' },
   OPEN_FOLDER: { label: 'Buka Folder', icon: '📂', cls: 'act-folder' },
+  OPEN_ONLINE: { label: 'Buka Online', icon: '📝', cls: 'act-online' },
+  EDIT_ONLINE: { label: 'Simpan Online', icon: '💾', cls: 'act-online' },
 };
 
 const FILTERS = [
@@ -17,6 +19,8 @@ const FILTERS = [
   { value: 'DELETE', label: 'Hapus' },
   { value: 'CREATE_FOLDER', label: 'Buat Folder' },
   { value: 'OPEN_FOLDER', label: 'Buka Folder' },
+  { value: 'OPEN_ONLINE', label: 'Buka Online' },
+  { value: 'EDIT_ONLINE', label: 'Simpan Online' },
 ];
 
 function formatBytes(bytes) {

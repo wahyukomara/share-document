@@ -2241,3 +2241,159 @@ input:checked + .slider:before {
   text-align: right;
   margin-top: 10px;
 }
+
+/* ===== Bulk delete ===== */
+.btn-bulk-delete {
+  background: rgba(244, 63, 94, 0.12) !important;
+  border-color: rgba(244, 63, 94, 0.45) !important;
+  color: #fb7185 !important;
+  white-space: nowrap;
+}
+
+.btn-bulk-delete:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.22) !important;
+  color: #fff !important;
+}
+
+.btn-bulk-delete:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.bulk-delete-list {
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 0 0 18px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.bulk-delete-list li {
+  font-size: 0.8rem;
+  color: #e2e8f0;
+  padding: 4px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.bulk-delete-list li:last-child {
+  border-bottom: none;
+}
+
+/* ---------- Online editor (ONLYOFFICE) ---------- */
+.btn-table-action.btn-office-edit:hover {
+  background: rgba(16, 185, 129, 0.15);
+  color: var(--emerald);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.activity-badge.act-online { background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.35); color: #34d399; }
+
+.office-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  background: #0f172a;
+}
+
+.office-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  background: #111827;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  color: #e2e8f0;
+  min-height: 48px;
+}
+
+.office-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.office-badge {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #34d399;
+}
+
+.office-filename {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.office-hint {
+  flex: 1;
+  font-size: 12px;
+  color: var(--text-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.office-close {
+  flex-shrink: 0;
+  padding: 6px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: transparent;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.office-close:hover {
+  background: rgba(239, 68, 68, 0.15);
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #fca5a5;
+}
+
+.office-body {
+  position: relative;
+  flex: 1;
+  background: #fff;
+}
+
+.office-body iframe,
+.office-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.office-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: #0f172a;
+  color: #cbd5e1;
+  font-size: 15px;
+  text-align: center;
+  padding: 24px;
+}
+
+.office-error strong { color: #fca5a5; font-size: 17px; }
+
+@media (max-width: 640px) {
+  .office-hint { display: none; }
+}

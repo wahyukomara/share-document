@@ -1,6 +1,7 @@
 ﻿import React, { useState, useEffect, useRef } from 'react';
 import ChatPanel from './ChatPanel';
 import ActivityLogPanel from './ActivityLogPanel';
+import OfficeEditor, { OFFICE_EXTENSIONS } from './OfficeEditor';
 
 export default function App() {
   const [presets, setPresets] = useState([]);
@@ -32,11 +33,16 @@ export default function App() {
 
   const [toasts, setToasts] = useState([]);
   const [deleteModal, setDeleteModal] = useState({ isOpen: false, fileName: '' });
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
   // Chat state
   const [chatOpen, setChatOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  // Online editing (ONLYOFFICE): enabled flag from the server and the file currently open in the editor
+  const [officeEnabled, setOfficeEnabled] = useState(false);
+  const [officeFile, setOfficeFile] = useState(null);
   const [chatExpanded, setChatExpanded] = useState(false);
   const [pendingChatAttachment, setPendingChatAttachment] = useState(null);
   const [onlineUsers, setOnlineUsers] = useState([]);
@@ -463,6 +469,20 @@ export default function App() {
     window.location.href = url;
   };
 
+  useEffect(() => {
+    fetch('/api/office/status')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => setOfficeEnabled(!!d?.enabled))
+      .catch(() => setOfficeEnabled(false));
+  }, []);
+
+  const closeOfficeEditor = (mayHaveChanged) => {
+    setOfficeFile(null);
+    fetchFolderDetails(targetPath);
+    // The Document Server saves about 10 s after the last editor closes; refresh again after that.
+    if (mayHaveChanged) setTimeout(() => fetchFolderDetails(targetPath), 12000);
+  };
+
   const toggleChecked = (fileName) => {
     setCheckedFiles(prev => {
       const next = new Set(prev);
@@ -523,6 +543,34 @@ export default function App() {
       }
     } catch (err) {
       showToast('Error', err.message, 'error');
+    }
+  };
+
+  const confirmBulkDelete = async () => {
+    const names = [...checkedFiles];
+    setBulkDeleteOpen(false);
+    if (names.length === 0) return;
+    setBulkDeleting(true);
+    try {
+      const res = await fetch('/api/delete-bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target_path: targetPath, filenames: names, user_name: uploaderName })
+      });
+      const data = await res.json();
+      const failed = data.failed || [];
+      if (data.success) {
+        showToast(failed.length ? 'Sebagian Terhapus' : 'Dihapus', data.message, failed.length ? 'info' : 'success');
+      } else {
+        showToast('Gagal', data.message || 'Tidak ada file yang terhapus', 'error');
+      }
+      // Keep only the files that failed ticked, so the user can retry them
+      setCheckedFiles(new Set(failed.map(f => f.filename)));
+      fetchFolderDetails(targetPath);
+    } catch (err) {
+      showToast('Error', err.message, 'error');
+    } finally {
+      setBulkDeleting(false);
     }
   };
 
@@ -937,6 +985,19 @@ export default function App() {
                     </button>
                     <button
                       type="button"
+                      className="btn-icon-text btn-bulk-delete"
+                      style={{ padding: '9px 14px', fontSize: '0.8rem' }}
+                      onClick={() => setBulkDeleteOpen(true)}
+                      disabled={bulkDeleting}
+                      title="Hapus semua file terpilih"
+                    >
+                      <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                      </svg>
+                      <span>{bulkDeleting ? 'Menghapus...' : `Hapus Terpilih (${checkedFiles.size})`}</span>
+                    </button>
+                    <button
+                      type="button"
                       className="btn-icon-text"
                       style={{ padding: '9px 12px', fontSize: '0.8rem' }}
                       onClick={() => setCheckedFiles(new Set())}
@@ -1034,6 +1095,18 @@ export default function App() {
                             <td className="actions-cell">
                               {!isSubDir ? (
                                 <>
+                                  {officeEnabled && OFFICE_EXTENSIONS.has((file.extension || '').toLowerCase()) && (
+                                    <button
+                                      type="button"
+                                      className="btn-table-action btn-office-edit"
+                                      title="Edit Online (bisa diedit bersama-sama)"
+                                      onClick={() => setOfficeFile(file)}
+                                    >
+                                      <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                      </svg>
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     className="btn-table-action btn-chat-share"
@@ -1105,6 +1178,35 @@ export default function App() {
         </div>
       </div>
 
+      {/* Bulk Delete Modal */}
+      {bulkDeleteOpen && (
+        <div className="modal-overlay">
+          <div className="modal-box">
+            <h3 className="modal-title">Hapus {checkedFiles.size} File?</h3>
+            <p className="modal-desc">
+              File berikut akan dihapus secara permanen dari direktori dan tidak bisa dikembalikan:
+            </p>
+            <ul className="bulk-delete-list">
+              {[...checkedFiles].map(name => (
+                <li key={name} title={name}>{name}</li>
+              ))}
+            </ul>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-modal btn-cancel"
+                onClick={() => setBulkDeleteOpen(false)}
+              >
+                Batal
+              </button>
+              <button type="button" className="btn-modal btn-danger" onClick={confirmBulkDelete}>
+                Ya, Hapus {checkedFiles.size} File
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Delete Modal */}
       {deleteModal.isOpen && (
         <div className="modal-overlay">
@@ -1131,6 +1233,15 @@ export default function App() {
 
       {/* Activity Log */}
       <ActivityLogPanel isOpen={activityOpen} onClose={() => setActivityOpen(false)} />
+
+      {officeFile && (
+        <OfficeEditor
+          file={officeFile}
+          targetPath={targetPath}
+          userName={uploaderName}
+          onClose={closeOfficeEditor}
+        />
+      )}
 
       {/* Live Chat Panel */}
       <ChatPanel

@@ -684,6 +684,71 @@ public class DocumentShareController {
     }
 
     /**
+     * Bulk delete: delete several files of one folder in a single request.
+     * Body: { target_path, filenames: [...], user_name }
+     */
+    @PostMapping("/delete-bulk")
+    public ResponseEntity<Map<String, Object>> deleteBulk(@RequestBody Map<String, Object> payload, HttpServletRequest request) {
+        String rawPath = payload.get("target_path") == null ? null : payload.get("target_path").toString();
+        Object namesObj = payload.get("filenames");
+        String userName = payload.get("user_name") == null ? null : payload.get("user_name").toString();
+
+        if (rawPath == null || !(namesObj instanceof List<?> rawNames) || rawNames.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of(
+                "success", false,
+                "message", "Tidak ada file yang dipilih untuk dihapus."
+            ));
+        }
+
+        String targetPhysicalPath = storageConfig.unmaskPath(rawPath);
+        String displayPath = storageConfig.maskPath(targetPhysicalPath);
+        String actor = resolveActor(request, userName);
+        String clientIp = deviceResolver.resolveClientIp(request);
+
+        List<String> deleted = new ArrayList<>();
+        List<Map<String, String>> failed = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+
+        for (Object o : rawNames) {
+            if (o == null) continue;
+            String name = new File(o.toString()).getName();
+            if (name.isBlank() || !seen.add(name)) continue;
+            File file = new File(targetPhysicalPath, name);
+
+            if (!file.exists()) {
+                failed.add(Map.of("filename", name, "error", "File tidak ditemukan"));
+                continue;
+            }
+            if (file.isDirectory()) {
+                failed.add(Map.of("filename", name, "error", "Penghapusan direktori tidak diizinkan"));
+                continue;
+            }
+
+            String fullPath = file.getAbsolutePath();
+            long size = file.length();
+            if (file.delete()) {
+                try {
+                    metaRepository.deleteByFullPath(fullPath);
+                } catch (Exception ignored) {}
+                activityLog.log(ActivityLogService.DELETE, actor, clientIp, displayPath, name, size, "Hapus massal");
+                deleted.add(name);
+            } else {
+                failed.add(Map.of("filename", name, "error", "Gagal menghapus (file mungkin sedang dibuka)"));
+            }
+        }
+
+        String message = deleted.size() + " file berhasil dihapus."
+                + (failed.isEmpty() ? "" : " " + failed.size() + " file gagal dihapus.");
+
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("success", !deleted.isEmpty());
+        resp.put("message", message);
+        resp.put("deleted", deleted);
+        resp.put("failed", failed);
+        return ResponseEntity.ok(resp);
+    }
+
+    /**
      * Delete file
      */
     @PostMapping("/delete")

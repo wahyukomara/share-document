@@ -19,3 +19,6 @@ suspense_account_queries.sql
 *.iml
 Thumbs.db
 .DS_Store
+
+# ONLYOFFICE settings (holds the JWT secret)
+onlyoffice.properties

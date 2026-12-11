@@ -29,6 +29,8 @@ public class ActivityLogService {
     public static final String DELETE = "DELETE";
     public static final String CREATE_FOLDER = "CREATE_FOLDER";
     public static final String OPEN_FOLDER = "OPEN_FOLDER";
+    public static final String OPEN_ONLINE = "OPEN_ONLINE";
+    public static final String EDIT_ONLINE = "EDIT_ONLINE";
 
     private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
